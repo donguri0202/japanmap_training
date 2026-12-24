@@ -2,6 +2,19 @@ const app = document.getElementById("app");
 const $ = (q) => app.querySelector(q);
 const go = (hash) => { location.hash = hash; };
 const plain = (name) => name.replace(/^\*/, "");
+const RUBY_KEY = "nihon-chizu-sanpo:ruby";
+let rubyOn = true;
+try { rubyOn = localStorage.getItem(RUBY_KEY) !== "off"; } catch { /* 読めなければ「あり」 */ }
+document.body.classList.toggle("no-ruby", !rubyOn);
+const rubyLabel = () => `ふりがな ${rubyOn ? "あり" : "なし"}`;
+const rubyButton = () => `<button class="pill" data-ruby aria-pressed="${rubyOn}">${rubyLabel()}</button>`;
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("[data-ruby]")) return;
+  rubyOn = !rubyOn;
+  try { localStorage.setItem(RUBY_KEY, rubyOn ? "on" : "off"); } catch { /* 保存できなくても切りかえは効く */ }
+  document.body.classList.toggle("no-ruby", !rubyOn);
+  document.querySelectorAll("[data-ruby]").forEach((b) => { b.textContent = rubyLabel(); b.setAttribute("aria-pressed", rubyOn); });
+});
 const LAND = "#dfe6e4";
 const OK = "#4fb286", NG = "#ee8a70";
 const LEVELS = [["#cfd8dc", "まだ"], ["#ee8a70", "苦手"], ["#f3cd6b", "もう少し"], ["#4fb286", "おぼえた"]];
@@ -39,11 +52,11 @@ function buildQuiz(mode) {
 
 // ---- 地図 ----
 function showJapan() {
-  app.innerHTML = `<header class="head"><h1>にほん地図さんぽ</h1></header>
+  app.innerHTML = `<header class="head"><h1>にほん地図さんぽ</h1>${rubyButton()}</header>
     <p class="sub">地方をタップすると、近づいて県が見えます。</p>
     <div class="map"></div>
     <div class="chips">${REGIONS.map((r) => `<a href="${r.id === "hokkaido" ? "#/p/1" : `#/r/${r.id}`}"><i class="dot" style="--c:${r.color}"></i>${r.name}</a>`).join("")}</div>
-    <div class="stack"><a class="btn" href="#/play/region">まずは8つの地方を練習</a></div>
+    <div class="stack"><a class="btn" href="#/play/mix">おまかせで練習（10問）</a><a class="btn quiet" href="#/play/region">8つの地方から練習</a></div>
     <p class="sub" style="margin-top:16px">一部の小さな島は省略しています。地図データ: Natural Earth</p>`;
   drawMap($(".map"), {
     view: "japan", labels: "region", label: "日本地図", fill: (c) => regionOf(c).color,
@@ -164,7 +177,7 @@ function play(mode) {
     const answer = isRegion ? id.slice(2) : codeOf(id);
     const name = isRegion ? regionById(answer).name + (answer === "hokkaido" ? "" : "地方") : PREF[answer].name;
     const fixed = mode.startsWith("area-") ? mode.slice(5) : null;
-    $("#q").innerHTML = `<p class="ask">${name}はどこ？<small></small></p><div class="map"></div>`;
+    $("#q").innerHTML = `<p class="ask">${name}はどこ？<small></small></p><div class="map"></div><button class="skip">わからない</button>`;
     const hint = $(".ask small"), host = $(".map");
     const finishMap = (ok, tapped) => {
       const r = isRegion ? regionById(answer) : regionOf(answer);
@@ -173,9 +186,10 @@ function play(mode) {
         return c === answer ? OK : c === tapped ? NG : r.codes.includes(c) ? "#fff8e6" : LAND;
       };
       hint.textContent = "";
+      $(".skip")?.remove();
       drawMap(host, { view: isRegion ? "japan" : r.id, still: isRegion || !!fixed, labels: isRegion ? "region" : "pref", fill: color, maxHeight: 0.46 });
-      const said = isRegion ? regionById(tapped).name : PREF[tapped].name;
-      done(ok, ok ? "正解！" : `そこは${said}`, isRegion ? r.tip : PREF[answer].where);
+      const said = tapped === null ? "" : isRegion ? regionById(tapped).name : PREF[tapped].name;
+      done(ok, ok ? "正解！" : tapped === null ? `答えは${name}` : `そこは${said}`, isRegion ? r.tip : PREF[answer].where);
     };
     const wide = () => {
       hint.textContent = isRegion ? "地図をタップ" : "まず、ありそうな地方をタップ";
@@ -206,6 +220,7 @@ function play(mode) {
         },
       });
     };
+    $(".skip").onclick = () => { host.querySelector(".map-btn")?.remove(); finishMap(false, null); };
     fixed ? near(fixed) : wide();
   }
 
@@ -218,14 +233,16 @@ function play(mode) {
     const choices = shuffle([code, ...close, ...pool.filter((c) => !close.includes(c)).slice(0, 3 - close.length)]);
     const office = code === 1 ? "道庁" : "県庁";
     $("#q").innerHTML = `<p class="ask">${isCity ? `${PREF[code].name}の<br>${office}所在地は？` : `<span style="font-size:44px;line-height:1.3">${item.emoji}</span><br>「${item.name}」<br>といえば、どこ？`}</p>
-      <div class="answers">${choices.map((c) => `<button class="answer" data-c="${c}">${label(c)}</button>`).join("")}</div>`;
-    app.querySelectorAll(".answer").forEach((b) => {
-      b.onclick = () => {
+      <div class="answers">${choices.map((c) => `<button class="answer" data-c="${c}">${label(c)}</button>`).join("")}</div>
+      <button class="skip">わからない</button>`;
+    // chosen: えらんだ県の番号。「わからない」のときは null
+    const reveal = (chosen) => {
         app.querySelectorAll(".answer").forEach((x) => { x.disabled = true; if (+x.dataset.c === code) x.classList.add("ok"); });
-        const ok = +b.dataset.c === code;
-        if (!ok) b.classList.add("ng");
+        $(".skip").remove();
+        const ok = chosen === code;
+        if (chosen !== null && !ok) app.querySelector(`.answer[data-c="${chosen}"]`).classList.add("ng");
         const p = PREF[code];
-        done(ok, ok ? "正解！" : `答えは${label(code)}`, isCity ? `${p.city[0]}（${p.city[1]}）。${ok ? "" : `${label(+b.dataset.c)}は${PREF[+b.dataset.c].name}。`}` : `${item.desc}。${p.name}は${regionOf(code).name}地方。`.replace("北海道は北海道地方。", ""), () => {
+        done(ok, ok ? "正解！" : `答えは${label(code)}`, isCity ? `${p.city[0]}（${p.city[1]}）。${chosen === null || ok ? "" : `${label(chosen)}は${PREF[chosen].name}。`}` : `${item.desc}。${p.name}は${regionOf(code).name}地方。`.replace("北海道は北海道地方。", ""), () => {
           // 場所と結びつけて覚えられるよう、毎回地図も見せる
           $(".result p").insertAdjacentHTML("afterend", `<div class="map"></div>`);
           drawMap($(".result .map"), {
@@ -233,8 +250,9 @@ function play(mode) {
             fill: (c) => (c === code ? regionOf(code).color : regionOf(c) === regionOf(code) ? "#f7faf9" : LAND),
           });
         });
-      };
-    });
+    };
+    app.querySelectorAll(".answer").forEach((b) => { b.onclick = () => reveal(+b.dataset.c); });
+    $(".skip").onclick = () => reveal(null);
   }
 
   function finish() {
@@ -258,6 +276,29 @@ function buildQuizSafe(mode) {
   return buildQuiz(mode);
 }
 
+// ---- 一覧 ----
+function showList() {
+  app.innerHTML = `<header class="head"><h1>県をさがす</h1></header>
+    <input class="search" type="search" enterkeyhint="search" placeholder="県名・よみ・県庁所在地・地方" aria-label="県をさがす" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="sub" style="margin:8px 2px 0">右の丸は、場所の覚え具合です。</p>
+    <div id="found"></div>`;
+  const kana = (s) => s.replace(/[ァ-ヶ]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 96)).replace(/\s/g, "");
+  const row = (p) => `<li><a class="item" href="#/p/${p.code}"><span class="e"><i class="dot" style="--c:${regionOf(p.code).color}"></i></span>
+    <span><b class="norb">${p.name}</b><small>${p.yomi}・${p.city[0]}</small></span><i class="dot" style="--c:${levelColor(`p:${p.code}`)}"></i></a></li>`;
+  const render = (text) => {
+    const k = kana(text);
+    const found = $("#found");
+    if (!k) {
+      found.innerHTML = REGIONS.map((r) => `<h2>${r.name}</h2><ul class="items">${r.codes.map((c) => row(PREF[c])).join("")}</ul>`).join("");
+      return;
+    }
+    const hit = PREFS.filter((p) => [p.name, kana(p.yomi), p.city[0], kana(p.city[1]), regionOf(p.code).name].some((t) => t.includes(k)));
+    found.innerHTML = hit.length ? `<h2>${hit.length}件</h2><ul class="items">${hit.map(row).join("")}</ul>` : `<p class="sub" style="margin-top:20px">見つかりませんでした。ひらがなでも探せます。</p>`;
+  };
+  $(".search").oninput = (e) => render(e.target.value);
+  render("");
+}
+
 // ---- 記録 ----
 function showLog() {
   const meter = (name, ids) => {
@@ -275,6 +316,7 @@ function showLog() {
     <p class="sub">2回続けて正解すると「おぼえた」になります。</p>
     <h2>いまの苦手</h2>
     ${weak.length ? `<div class="chips">${weak.slice(0, 20).map((id) => `<a href="#/p/${codeOf(id)}">${label(id)}</a>`).join("")}</div>` : `<p class="sub">まだありません。練習でまちがえたものが、ここに並びます。</p>`}
+    <h2>表示</h2>${rubyButton()}
     <button class="text-btn">記録をすべて消す</button>`;
   drawMap($(".map"), { view: "japan", label: "覚え具合の地図", fill: (c) => levelColor(`p:${c}`), onTap: (c) => go(`/p/${c}`) });
   $(".text-btn").onclick = () => { if (confirm("練習の記録をすべて消します。元には戻せません。よろしいですか？")) { resetLog(); showLog(); } };
@@ -289,8 +331,9 @@ function route() {
   else if (page === "quiz") showQuizMenu();
   else if (page === "play") play(arg);
   else if (page === "log") showLog();
+  else if (page === "list") showList();
   else showJapan();
-  const tab = page === "quiz" || page === "log" ? page : "map";
+  const tab = ["quiz", "log", "list"].includes(page) ? page : "map";
   document.querySelectorAll("#tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
   scrollTo(0, 0);
 }

@@ -22,6 +22,10 @@ button, a { color: inherit; font: inherit; text-decoration: none; touch-action: 
 button { cursor: pointer; }
 :focus-visible { outline: 3px solid #f0a63a; outline-offset: 2px; }
 .sub { color: var(--sub); font-size: 14px; }
+ruby { ruby-align: center; }
+rt { font-size: .5em; font-weight: 400; line-height: 1; letter-spacing: 0; color: inherit; opacity: .72; }
+body:not(.no-ruby) .rb { line-height: 2 !important; }
+body.no-ruby rt { display: none; }
 
 #tabs {
   position: fixed; inset: auto 0 0; display: flex; justify-content: center; background: #fff;
@@ -65,7 +69,7 @@ button { cursor: pointer; }
   background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 8px 14px; min-height: 44px;
   display: inline-flex; align-items: center; gap: 7px; font-size: 15px;
 }
-.dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
 .btn {
   display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; border: 0; border-radius: 14px;
   background: var(--main); color: #fff; font-size: 17px; font-weight: 700; padding: 10px 16px;
@@ -106,5 +110,9 @@ button { cursor: pointer; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .meter { display: grid; grid-template-columns: 7.5em 1fr 4.5em; align-items: center; gap: 10px; padding: 9px 0; font-size: 15px; }
 .meter span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.pill { border: 1px solid var(--line); background: var(--card); color: var(--sub); border-radius: 99px; padding: 6px 14px; font-size: 13px; min-height: 40px; flex: none; }
+.skip { display: block; margin: 14px auto 0; border: 0; background: none; color: var(--sub); text-decoration: underline; min-height: 44px; padding: 10px 18px; }
+.search { display: block; width: 100%; min-height: 48px; border: 1.5px solid var(--line); border-radius: 14px; padding: 8px 14px; font: inherit; background: var(--card); color: var(--ink); -webkit-appearance: none; appearance: none; }
+.search:focus { outline: none; border-color: var(--main); }
 .text-btn { border: 0; background: none; color: var(--sub); text-decoration: underline; padding: 12px 0; margin-top: 20px; min-height: 44px; }
 @media (prefers-reduced-motion: reduce) { .bar i { transition: none; } }
