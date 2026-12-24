@@ -77,10 +77,16 @@ function showRegion(id) {
     <div class="stack"><a class="btn" href="#/play/area-${id}">${r.name}の場所を練習</a></div>`;
   if (id === "kanto") $("h1 + .sub").textContent = "1都6県";
   if (id === "kinki") $("h1 + .sub").textContent = "2府5県";
-  drawMap($(".map"), {
+  const opts = {
     view: id, labels: "pref", label: `${r.name}地方の地図`, fill: (c) => (r.codes.includes(c) ? r.color : LAND),
     onTap: (c) => go(`/p/${c}`),
-  });
+    // 日本全体の中で、この地方がどこにあるか
+    locate: () => ({
+      view: "japan", alt: true, labels: "region", label: `日本地図の中の${r.name}`, fill: (c) => (r.codes.includes(c) ? r.color : LAND),
+      onTap: (c) => go(`/p/${c}`), locateText: "くわしい地図に戻る", locate: () => opts,
+    }),
+  };
+  drawMap($(".map"), opts);
 }
 
 function showPref(code) {
@@ -109,13 +115,19 @@ function showPref(code) {
   if (code === 26 || code === 27) $(".city").previousElementSibling.textContent = "府庁所在地";
   if (code === 1) $(".city .sub").textContent = p.city[1];
 
-  const paint = (still) => {
-    drawMap($(".map"), {
+  const mapOptions = (still) => ({
       view: code, full, still, labels: full ? null : "near", label: `${p.name}の地図`, fill: (c) => (c === code ? r.color : LAND),
+      locate: () => ({
+        view: "japan", alt: true, labels: [code], label: `日本地図の中の${p.name}`,
+        fill: (c) => (c === code ? r.color : r.codes.includes(c) ? `${r.color}66` : LAND),
+        onTap: (c) => go(`/p/${c}`), locateText: "くわしい地図に戻る", locate: () => mapOptions(false),
+      }),
       pins: [{ lat: p.city[2], lon: p.city[3], text: "★", city: true }, ...p.sights.map((s, i) => ({ lat: s[3], lon: s[4], text: i + 1, on: i === on }))],
       onPin: (i) => (i ? select(i - 1, true) : $(".city").scrollIntoView({ block: "center", behavior: "smooth" })),
       onTap: (c) => c !== code && go(`/p/${c}`),
-    });
+  });
+  const paint = (still) => {
+    drawMap($(".map"), mapOptions(still));
     app.querySelectorAll("button.item").forEach((b, i) => b.classList.toggle("on", i === on));
     const b = $(".map-btn");
     if (b) b.textContent = full ? "もとに戻す" : "遠くの島まで見る";
@@ -246,7 +258,7 @@ function play(mode) {
           // 場所と結びつけて覚えられるよう、毎回地図も見せる
           $(".result p").insertAdjacentHTML("afterend", `<div class="map"></div>`);
           drawMap($(".result .map"), {
-            view: regionOf(code).id, still: true, labels: "pref", maxHeight: 0.36, label: `${p.name}の場所`,
+            view: regionOf(code).id, still: true, pinch: false, labels: "pref", maxHeight: 0.36, label: `${p.name}の場所`,
             fill: (c) => (c === code ? regionOf(code).color : regionOf(c) === regionOf(code) ? "#f7faf9" : LAND),
           });
         });

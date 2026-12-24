@@ -47,7 +47,8 @@ let lastView = null; // 直前の表示範囲。画面を移ったとき、そ�
 /**
  * 地図を host に描く。
  * o.view: "japan" | 地方id | 県番号,  o.full: 離島まで表示,  o.fill(code): 色
- * o.labels: "region" | "pref" | "near" | なし
+ * o.labels: "region" | "pref" | "near" | 県番号の配列 | なし
+ * o.locate: 「日本全体で見る」を押したときに描く地図の設定を返す関数(なければボタンなし)
  * o.pins: [{lat, lon, text, city, on}],  o.onTap(code),  o.onPin(index)
  */
 function drawMap(host, o) {
@@ -69,13 +70,13 @@ function drawMap(host, o) {
     const [ax, ay, bx, by] = MAP.prefs[47].box;
     const z = Math.min(w / (bx - ax), h / (by - ay)) * 0.72;
     const tx = x + w / 2 - ((ax + bx) / 2) * z, ty = y + h / 2 - ((ay + by) / 2) * z;
-    s += `<clipPath id="in"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${8 * k}"/></clipPath>
-      <g clip-path="url(#in)"><rect class="frame ${o.onTap ? "tap" : ""}" data-code="47" x="${x}" y="${y}" width="${w}" height="${h}" rx="${8 * k}"/>
+    s += `<clipPath id="in"><rect x="${x}" y="${y}" width="${w}" height="${h}" data-rx="8"/></clipPath>
+      <g clip-path="url(#in)"><rect class="frame ${o.onTap ? "tap" : ""}" data-code="47" x="${x}" y="${y}" width="${w}" height="${h}" data-rx="8"/>
       <g transform="translate(${tx} ${ty}) scale(${z})">${land(47)}</g></g>`;
     const old = place;
     place = (code) => (code === 47 ? [x + w / 2, y + h - 11 * k] : old(code));
   }
-  const text = (x, y, t, size, cls = "") => `<text class="${cls}" x="${x}" y="${y}" font-size="${size * k}" stroke-width="${3.5 * k}">${t}</text>`;
+  const text = (x, y, t, size, cls = "") => `<text class="${cls}" x="${x}" y="${y}" data-fs="${size}" data-sw="3.5">${t}</text>`;
   if (o.labels === "region") {
     for (const r of REGIONS) {
       const ps = r.codes.filter((c) => c !== 47).map(place);
@@ -83,7 +84,7 @@ function drawMap(host, o) {
     }
     s += text(...place(47), "沖縄", 12);
   } else if (o.labels) {
-    const codes = o.labels === "near" ? MAP.prefs[o.view].near : regionById(o.view).codes;
+    const codes = Array.isArray(o.labels) ? o.labels : o.labels === "near" ? MAP.prefs[o.view].near : regionById(o.view).codes;
     for (const c of codes) s += text(...place(c), shortName(c), o.labels === "near" ? 12 : 13.5, o.labels === "near" ? "near" : "");
   }
   const pins = (o.pins || []).map((p, i) => {
@@ -93,18 +94,21 @@ function drawMap(host, o) {
   spread(pins, 27);
   for (const p of pins) {
     const x = vb[0] + p.px * k, y = vb[1] + p.py * k;
-    s += `<line class="lead" x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}" stroke-width="${1.2 * k}"/><circle cx="${p.x}" cy="${p.y}" r="${2.5 * k}" fill="#1f3347"/>`;
+    s += `<line class="lead" x1="${p.x}" y1="${p.y}" x2="${x}" y2="${y}" data-sw="1.2"/><circle cx="${p.x}" cy="${p.y}" data-r="2.5" fill="#1f3347"/>`;
   }
   for (const p of pins) {
     const x = vb[0] + p.px * k, y = vb[1] + p.py * k;
-    s += `<g class="pin ${p.city ? "city" : ""} ${p.on ? "on" : ""}" data-pin="${p.i}"><circle cx="${x}" cy="${y}" r="${12.5 * k}" stroke-width="${1.5 * k}"/><text x="${x}" y="${y}" font-size="${13 * k}">${p.text}</text></g>`;
+    s += `<g class="pin ${p.city ? "city" : ""} ${p.on ? "on" : ""}" data-pin="${p.i}"><circle cx="${x}" cy="${y}" data-r="12.5" data-sw="1.5"/><text x="${x}" y="${y}" data-fs="13">${p.text}</text></g>`;
   }
 
   host.querySelector("svg")?.remove();
+  host.querySelector(".zoom-btn")?.remove();
+  host.toggleAttribute("data-alt", !!o.alt);
   host.insertAdjacentHTML("afterbegin", `<svg role="img" aria-label="${o.label || "地図"}">${s}</svg>`);
   const svg = host.firstElementChild;
-  zoom(svg, lastView && !o.still ? lastView : vb, vb);
+  tween(svg, lastView && !o.still ? lastView : vb, vb, W);
   lastView = vb;
+  if (o.pinch !== false) gestures(host, svg, W, H, vb, o);
 
   svg.onclick = (e) => {
     const pin = e.target.closest("[data-pin]");
@@ -121,14 +125,129 @@ function drawMap(host, o) {
 }
 const regionById = (id) => REGIONS.find((r) => r.id === id);
 
-function zoom(svg, from, to) {
-  const set = (v) => svg.setAttribute("viewBox", v.join(" "));
-  if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return set(to);
-  set(from);
+/** 表示範囲を v にする。文字やピンは、拡大縮小しても画面上の大きさが変わらないよう直す */
+function setView(svg, v, W) {
+  svg.setAttribute("viewBox", v.join(" "));
+  const k = v[2] / W;
+  const far = svg._base && v[2] / svg._base[2] > 1.8; // これ以上引くと県名どうしが重なるので隠す
+  for (const el of svg.querySelectorAll("[data-fs],[data-sw],[data-r],[data-rx]")) {
+    const d = el.dataset;
+    if (el.tagName === "text" && !el.closest(".pin")) el.style.display = far ? "none" : "";
+    if (d.fs) el.setAttribute("font-size", d.fs * k);
+    if (d.sw) el.setAttribute("stroke-width", d.sw * k);
+    if (d.r) el.setAttribute("r", d.r * k);
+    if (d.rx) el.setAttribute("rx", d.rx * k);
+  }
+}
+
+/** from から to へ、なめらかに動かす。途中で指が触れたら止まる */
+function tween(svg, from, to, W, onFrame) {
+  const token = (svg._tween = (svg._tween || 0) + 1);
+  const put = (v) => { setView(svg, v, W); onFrame?.(v); };
+  if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches) return put(to);
   const t0 = performance.now();
   (function step(t) {
+    if (svg._tween !== token || !svg.isConnected) return;
     const u = Math.min(1, Math.max(0, (t - t0) / 380)), e = 1 - (1 - u) ** 3;
-    set(from.map((a, i) => a + (to[i] - a) * e));
-    if (u < 1 && svg.isConnected) requestAnimationFrame(step);
+    put(from.map((a, i) => a + (to[i] - a) * e));
+    if (u < 1) requestAnimationFrame(step);
   })(t0);
+}
+
+/**
+ * ピンチで拡大縮小、指1本のドラッグで移動(パソコンでは Ctrl+ホイール)。
+ * 初めの表示のままなら縦スクロールは画面に任せ、動かした後は地図が指を受け持つ。
+ */
+function gestures(host, svg, W, H, base, o) {
+  const whole = fit(JAPAN_BOX, W / H, 0.02);
+  const minW = 90, maxW = whole[2] * 1.08;
+  const pts = new Map();
+  let view = base.slice(), g = null, blockClickUntil = 0;
+  svg._base = base;
+
+  const button = document.createElement("button");
+  button.className = "zoom-btn";
+  host.append(button);
+  const atBase = () => Math.abs(view[2] / base[2] - 1) < 0.02 && Math.hypot(view[0] - base[0], view[1] - base[1]) < 6 * (base[2] / W);
+  const sync = () => {
+    svg.style.touchAction = atBase() ? "pan-y" : "none";
+    button.hidden = atBase() && !o.locate;
+    button.textContent = atBase() ? o.locateText || "日本全体で見る" : "もとに戻す";
+  };
+  const put = (x, y, w) => {
+    w = Math.min(maxW, Math.max(minW, w));
+    const h = (w * H) / W;
+    // 地図の中心が日本から遠く離れないようにする
+    const cx = Math.min(JAPAN_BOX[2] + 80, Math.max(JAPAN_BOX[0] - 80, x + w / 2));
+    const cy = Math.min(JAPAN_BOX[3] + 80, Math.max(JAPAN_BOX[1] - 80, y + h / 2));
+    view = [cx - w / 2, cy - h / 2, w, h];
+    setView(svg, view, W);
+    sync();
+  };
+  const grab = () => {
+    const a = [...pts.values()];
+    if (!a.length) { g = null; return; }
+    g = {
+      v: view.slice(), active: g ? g.active : false,
+      mid: [a.reduce((s, p) => s + p[0], 0) / a.length, a.reduce((s, p) => s + p[1], 0) / a.length],
+      dist: a.length > 1 ? Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) : 0,
+    };
+  };
+  /** 指(または中心)が mid から cur に動き、拡大率が scale になったときの表示範囲 */
+  const follow = (base0, mid0, mid1, scale) => {
+    const r = svg.getBoundingClientRect();
+    const w = Math.min(maxW, Math.max(minW, base0[2] * scale));
+    const k0 = base0[2] / W, k1 = w / W;
+    const mx = base0[0] + (mid0[0] - r.left) * k0, my = base0[1] + (mid0[1] - r.top) * k0;
+    put(mx - (mid1[0] - r.left) * k1, my - (mid1[1] - r.top) * k1, w);
+  };
+
+  const move = (e) => {
+    if (!pts.has(e.pointerId) || !g) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    const a = [...pts.values()];
+    const mid = [a.reduce((s, p) => s + p[0], 0) / a.length, a.reduce((s, p) => s + p[1], 0) / a.length];
+    const scale = a.length > 1 && g.dist > 0 ? g.dist / Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) : 1;
+    // ちょっと触れただけ・縦スクロール中は動かさない
+    if (!g.active && Math.hypot(mid[0] - g.mid[0], mid[1] - g.mid[1]) < 10 && Math.abs(scale - 1) < 0.03) return;
+    g.active = true;
+    follow(g.v, g.mid, mid, scale);
+  };
+  const up = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    if (g && g.active) blockClickUntil = performance.now() + 350; // ドラッグの終わりをタップと間違えない
+    if (pts.size) return grab();
+    g = null;
+    removeEventListener("pointermove", move);
+    removeEventListener("pointerup", up);
+    removeEventListener("pointercancel", up);
+    sync();
+  };
+  svg.addEventListener("pointerdown", (e) => {
+    svg._tween = (svg._tween || 0) + 1; // 動いている最中なら止める
+    view = svg.getAttribute("viewBox").split(" ").map(Number);
+    if (!pts.size) {
+      addEventListener("pointermove", move);
+      addEventListener("pointerup", up);
+      addEventListener("pointercancel", up);
+    }
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    grab();
+  });
+  svg.addEventListener("click", (e) => {
+    if (performance.now() < blockClickUntil) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+  svg.addEventListener("wheel", (e) => {
+    if (!e.ctrlKey) return; // トラックパッドのピンチは Ctrl つきのホイールとして届く
+    e.preventDefault();
+    view = svg.getAttribute("viewBox").split(" ").map(Number);
+    follow(view, [e.clientX, e.clientY], [e.clientX, e.clientY], Math.exp(e.deltaY * 0.01));
+  }, { passive: false });
+
+  button.onclick = () => {
+    view = svg.getAttribute("viewBox").split(" ").map(Number);
+    if (atBase()) return drawMap(host, o.locate()); // 日本地図に描きなおす(その地方だけ色がつく)
+    tween(svg, view, base, W, (v) => { view = v; sync(); });
+  };
+  sync();
 }
