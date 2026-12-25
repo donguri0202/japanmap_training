@@ -202,8 +202,10 @@ function tween(svg, from, to, W, onFrame) {
  * 初めの表示のままなら縦スクロールは画面に任せ、動かした後は地図が指を受け持つ。
  */
 function gestures(host, svg, W, H, base, o) {
-  const whole = fit(JAPAN_BOX, W / H, 0.02);
-  const minW = 90, maxW = whole[2] * 1.08;
+  // o.world: 動ける範囲(23区の地図は別の座標なので、ここを変える)
+  const world = o.world || JAPAN_BOX, margin = o.world ? 0 : 80;
+  const whole = fit(world, W / H, 0.02);
+  const minW = o.minW || 90, maxW = whole[2] * (o.world ? 1 : 1.08);
   const pts = new Map();
   let view = base.slice(), g = null, blockClickUntil = 0;
   svg._base = base;
@@ -221,8 +223,8 @@ function gestures(host, svg, W, H, base, o) {
     w = Math.min(maxW, Math.max(minW, w));
     const h = (w * H) / W;
     // 地図の中心が日本から遠く離れないようにする
-    const cx = Math.min(JAPAN_BOX[2] + 80, Math.max(JAPAN_BOX[0] - 80, x + w / 2));
-    const cy = Math.min(JAPAN_BOX[3] + 80, Math.max(JAPAN_BOX[1] - 80, y + h / 2));
+    const cx = Math.min(world[2] + margin, Math.max(world[0] - margin, x + w / 2));
+    const cy = Math.min(world[3] + margin, Math.max(world[1] - margin, y + h / 2));
     view = [cx - w / 2, cy - h / 2, w, h];
     setView(svg, view, W);
     sync();
@@ -289,7 +291,7 @@ function gestures(host, svg, W, H, base, o) {
 
   button.onclick = () => {
     view = svg.getAttribute("viewBox").split(" ").map(Number);
-    if (atBase()) return drawMap(host, o.locate()); // 日本地図に描きなおす(その地方だけ色がつく)
+    if (atBase()) { const n = o.locate(); return (n.draw || drawMap)(host, n); } // 日本地図に描きなおす(その地方だけ色がつく)
     tween(svg, view, base, W, (v) => { view = v; sync(); });
   };
   sync();

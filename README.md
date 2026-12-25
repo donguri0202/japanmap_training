@@ -31,3 +31,7 @@ http://localhost:8000 を開きます。ビルドは不要です。
 新幹線・特急・空港の位置（`data/transit.js`）は `tools/build_transit.py` で [OpenStreetMap](https://www.openstreetmap.org/copyright) のデータから作っています（© OpenStreetMap contributors、ODbL）。
 Overpass API で取った元データ（駅・新幹線の線路・空港）はリポジトリに入れていません。作り直すときは、取りなおしてから
 `python -X utf8 tools/build_transit.py 駅.json 新幹線.json 空港.json` を実行します。特急・在来線は、主な駅を結んだ略図です。
+
+東京23区の地図（`data/tokyo.js`）も `tools/build_tokyo.py` で OpenStreetMap から作っています（区の境界・海岸線・駅の位置）。
+Overpass API で東京都の `admin_level=7` の区、`natural=coastline`、駅（`railway=station`）を取り、
+`python -X utf8 tools/build_tokyo.py 区.json 駅.json 海岸線.json` を実行します。山手線・中央線は駅を順に結んだ略図です。

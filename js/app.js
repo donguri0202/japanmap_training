@@ -35,6 +35,7 @@ const IDS = {
   city: CITY_CODES.map((c) => `c:${c}`),
   item: Object.keys(ITEMS),
   travel: Object.keys(TRAVEL_Q),
+  ...TK_IDS, // 東京23区(js/tokyo.js)
 };
 const codeOf = (id) => +id.split(":")[1];
 function buildQuiz(mode) {
@@ -45,6 +46,7 @@ function buildQuiz(mode) {
   if (kind === "city") return pick(IDS.city, 10);
   if (kind === "item") return pick(IDS.item, 10);
   if (kind === "travel") return pick(IDS.travel, 10);
+  if (["ward", "yama", "spot", "tokyo"].includes(kind)) return pick(IDS[kind], 10);
   if (kind === "pref") {
     const c = +arg;
     return [`p:${c}`, ...(CITY_CODES.includes(c) ? [`c:${c}`] : []), ...pick(IDS.item.filter((id) => codeOf(id) === c), CITY_CODES.includes(c) ? 2 : 3)];
@@ -78,6 +80,7 @@ function prefQuestion(id) {
 function describe(id) {
   const k = id[0];
   if (k === "r") { const r = regionById(id.slice(2)); return r ? [id === "r:hokkaido" ? "#/p/1" : `#/r/${r.id}`, r.name] : null; }
+  if ("wyt".includes(k)) return tkDescribe(id);
   if ("sal".includes(k)) { const q = TRAVEL_Q[id]; return q ? [`#/p/${q.code}`, q.kind === "l" ? q.label : `${q.label}・${PREF[q.code].name}`] : null; }
   const c = codeOf(id), p = PREF[c];
   if (!p) return null;
@@ -92,9 +95,9 @@ function showJapan() {
     <p class="sub">地方をタップすると、近づいて県が見えます。</p>
     ${layerBar()}
     <div class="map"></div>${railLegend()}
-    <div class="chips">${REGIONS.map((r) => `<a href="${r.id === "hokkaido" ? "#/p/1" : `#/r/${r.id}`}"><i class="dot" style="--c:${r.color}"></i>${r.name}</a>`).join("")}</div>
+    <div class="chips">${REGIONS.map((r) => `<a href="${r.id === "hokkaido" ? "#/p/1" : `#/r/${r.id}`}"><i class="dot" style="--c:${r.color}"></i>${r.name}</a>`).join("")}<a href="#/t">🗼 東京23区と山手線</a></div>
     <div class="stack"><a class="btn" href="#/play/mix">おまかせで練習（10問）</a><a class="btn quiet" href="#/play/region">8つの地方から練習</a></div>
-    <p class="sub" style="margin-top:16px">一部の小さな島は省略しています。地図: Natural Earth／鉄道・空港の位置: © OpenStreetMap contributors</p>`;
+    <p class="sub" style="margin-top:16px">一部の小さな島は省略しています。地図: Natural Earth／鉄道・空港・東京23区: © OpenStreetMap contributors</p>`;
   drawMap($(".map"), {
     view: "japan", layers: true, labels: "region", label: "日本地図", fill: (c) => regionOf(c).color,
     onTap: (c) => go(c === 1 ? "/p/1" : c === 47 ? "/p/47" : `/r/${regionOf(c).id}`),
@@ -139,6 +142,7 @@ function showPref(code) {
     <p class="catch">${p.catch}</p>
     ${layerBar()}
     <div class="map">${hasIslands ? `<button class="map-btn"></button>` : ""}</div>${railLegend([code])}
+    ${code === 13 ? `<div class="stack" style="margin:4px 0 12px"><a class="btn" href="#/t">🗼 23区と山手線をくわしく見る</a></div>` : ""}
     <p class="tip"><b>場所の覚え方</b><br>${p.where}</p>
     <h2>県庁所在地</h2>
     <div class="city"><span class="star">★</span><p><b>${p.city[0]}</b><br><span class="sub">${p.city[1]}${CITY_CODES.includes(code) ? "　県名とちがうので注意" : ""}</span></p></div>
@@ -197,7 +201,9 @@ function showQuizMenu() {
     <h2>地方ごとに練習</h2>
     <div class="chips">${REGIONS.slice(1).map((r) => `<a href="#/play/area-${r.id}"><i class="dot" style="--c:${r.color}"></i>${r.name}</a>`).join("")}</div>
     <h2>中身をおぼえる</h2>
-    <ul class="items">${row("city", "🏛️", "県庁所在地", `県名とちがう${CITY_CODES.length}か所。ほかは県名とほぼ同じ`)}${row("item", "🎁", "名産・有名なもの", "どの都道府県のものかを4つから選ぶ")}${row("travel", "🚄", "新幹線と空港", "駅や空港がどの県にあるか、その県にどの新幹線の駅があるか")}</ul>`;
+    <ul class="items">${row("city", "🏛️", "県庁所在地", `県名とちがう${CITY_CODES.length}か所。ほかは県名とほぼ同じ`)}${row("item", "🎁", "名産・有名なもの", "どの都道府県のものかを4つから選ぶ")}${row("travel", "🚄", "新幹線と空港", "駅や空港がどの県にあるか、その県にどの新幹線の駅があるか")}</ul>
+    <h2>東京をくわしく</h2>
+    <ul class="items">${row("ward", "🗺️", "23区の場所", "区の名前を聞かれたら、地図でタップ")}${row("yama", "🟢", "山手線の駅", "輪のどこにある駅かをタップ")}${row("spot", "🗼", "23区の名所", "名所が何区にあるかを4つから選ぶ")}</ul>`;
 }
 
 function play(mode) {
@@ -205,7 +211,7 @@ function play(mode) {
   if (!queue) return go("/quiz");
   const total = queue.length, missed = new Set();
   let at = 0, right = 0;
-  const exit = mode.startsWith("pref-") ? `#/p/${mode.slice(5)}` : mode.startsWith("area-") ? `#/r/${mode.slice(5)}` : mode === "region" ? "#/" : "#/quiz";
+  const exit = mode.startsWith("pref-") ? `#/p/${mode.slice(5)}` : mode.startsWith("area-") ? `#/r/${mode.slice(5)}` : mode === "region" ? "#/" : ["ward", "yama", "spot", "tokyo"].includes(mode) ? "#/t" : "#/quiz";
   document.body.classList.add("playing");
 
   function next() {
@@ -213,7 +219,8 @@ function play(mode) {
     const id = queue[at], again = at >= total;
     app.innerHTML = `${head(`<div class="bar"><i style="width:${(at / queue.length) * 100}%"></i></div><span class="sub">${again ? "もう一度" : `${at + 1} / ${total}`}</span>`, exit)}<div id="q"></div>`;
     scrollTo(0, 0);
-    (id[0] === "r" || id[0] === "p" ? askMap : askChoice)(id, (ok, title, note, extra) => {
+    const ask = id[0] === "r" || id[0] === "p" ? askMap : "wy".includes(id[0]) ? (i, d) => askTokyo(i, $("#q"), d) : askChoice;
+    ask(id, (ok, title, note, extra) => {
       if (!again) { record(id, ok); if (ok) right++; }
       if (!ok && !again) { missed.add(id); queue.push(id); }
       at++;
@@ -277,7 +284,7 @@ function play(mode) {
   }
 
   function askChoice(id, done) {
-    const q = "ci".includes(id[0]) ? prefQuestion(id) : travelQuestion(id, prefChoices);
+    const q = "ci".includes(id[0]) ? prefQuestion(id) : id[0] === "t" ? tokyoQuestion(id) : travelQuestion(id, prefChoices);
     $("#q").innerHTML = `<p class="ask">${q.ask}</p>
       <div class="answers">${q.choices.map(([k, text]) => `<button class="answer" data-k="${k}">${text}</button>`).join("")}</div>
       <button class="skip">わからない</button>`;
@@ -290,8 +297,15 @@ function play(mode) {
       if (chosen !== null && !ok) app.querySelector(`.answer[data-k="${chosen}"]`).classList.add("ng");
       done(ok, ok ? "正解！" : `答えは${labelOf(q.answer)}`, q.note(chosen, ok), () => {
         // 場所と結びつけて覚えられるよう、毎回地図も見せる
-        const code = q.code, r = regionOf(code);
         $(".result p").insertAdjacentHTML("afterend", `<div class="map"></div>`);
+        if (q.tokyo) {
+          const { ward, pin } = q.tokyo;
+          return drawTokyo($(".result .map"), {
+            mode: "ward", still: true, pinch: false, maxHeight: 0.36, stLabels: "none", label: `${ward}の場所`,
+            pins: pin ? [{ x: pin[0], y: pin[1], cls: "on", r: 7 }] : [], fill: (n) => (n === ward ? tkGroup(n).color : "#f4f1ea"),
+          });
+        }
+        const code = q.code, r = regionOf(code);
         drawMap($(".result .map"), {
           view: r.id, still: true, pinch: false, labels: "pref", maxHeight: 0.36, label: `${PREF[code].name}の場所`,
           force: q.force, pins: q.pin && code !== 47 ? [q.pin] : undefined,
@@ -316,7 +330,7 @@ function play(mode) {
 }
 function buildQuizSafe(mode) {
   const [kind, arg] = mode.split("-");
-  if (kind === "area" ? !regionById(arg) : kind === "pref" ? !PREF[arg] : !["region", "place", "city", "item", "travel", "mix"].includes(kind)) return null;
+  if (kind === "area" ? !regionById(arg) : kind === "pref" ? !PREF[arg] : !["region", "place", "city", "item", "travel", "ward", "yama", "spot", "tokyo", "mix"].includes(kind)) return null;
   return buildQuiz(mode);
 }
 
@@ -355,7 +369,7 @@ function showLog() {
     <div class="map"></div>
     <div class="legend">${LEVELS.map(([c, n]) => `<span><i class="dot" style="--c:${c}"></i>${n}</span>`).join("")}</div>
     <h2>おぼえた数</h2>
-    ${meter("8つの地方", IDS.region)}${meter("県の場所", IDS.place)}${meter("県庁所在地", IDS.city)}${meter("名産・名所", IDS.item)}${meter("新幹線・空港", IDS.travel)}
+    ${meter("8つの地方", IDS.region)}${meter("県の場所", IDS.place)}${meter("県庁所在地", IDS.city)}${meter("名産・名所", IDS.item)}${meter("新幹線・空港", IDS.travel)}${meter("東京23区・山手線", IDS.tokyo)}
     <p class="sub">2回続けて正解すると「おぼえた」になります。</p>
     <h2>いまの苦手</h2>
     ${weak.length ? `<div class="chips">${weak.slice(0, 20).map(([href, name]) => `<a href="${href}">${name}</a>`).join("")}</div>` : `<p class="sub">まだありません。練習でまちがえたものが、ここに並びます。</p>`}
@@ -375,6 +389,7 @@ function route() {
   else if (page === "play") play(arg);
   else if (page === "log") showLog();
   else if (page === "list") showList();
+  else if (page === "t") showTokyo(arg);
   else showJapan();
   const tab = ["quiz", "log", "list"].includes(page) ? page : "map";
   document.querySelectorAll("#tabs a").forEach((a) => (a.dataset.tab === tab ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));

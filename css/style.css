@@ -75,6 +75,24 @@ body.show-rail .map svg.has-layers path[data-code], body.show-air .map svg.has-l
 .map text.ap-label { text-anchor: start; fill: #1f3a5f; }
 .map text.st-label[text-anchor="end"], .map text.ap-label[text-anchor="end"] { text-anchor: end; }
 .map text.st-label[text-anchor="middle"], .map text.ap-label[text-anchor="middle"] { text-anchor: middle; }
+.map .tk-land { fill: var(--land); stroke: none; pointer-events: none; }
+.map svg.tk path[data-ward] { stroke-width: 1.2; }
+.map text.tk-around { fill: #8b9aa5; font-weight: 500; }
+.map text.tk-sea { fill: #6d9fb6; font-weight: 500; }
+.map text.tk-faint { fill: #6b7b87; font-weight: 500; }
+.map path.tk-case { fill: none; stroke: #fff; stroke-width: 6px; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.map path.tk-yama { fill: none; stroke: #80c241; stroke-width: 3.6px; stroke-linejoin: round; pointer-events: none; }
+.map path.tk-chuo { fill: none; stroke: #f15a22; stroke-width: 2.6px; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.map .tk-st { fill: #fff; stroke: #3f8f2a; pointer-events: none; }
+.map .tk-ost { fill: #fff; stroke: #7a8a99; pointer-events: none; }
+.map text.tk-st-label { text-anchor: start; font-weight: 500; fill: #22313f; }
+.map text.tk-st-label.hub { font-weight: 700; }
+.map text.tk-st-label[text-anchor="end"] { text-anchor: end; }
+.map text.tk-st-label[text-anchor="middle"] { text-anchor: middle; }
+.map .pin.ng circle { fill: #ee8a70; stroke: #fff; }
+.map svg.tk .pin, .map svg.tk text { pointer-events: none; }
+.tk-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--sub); margin: -2px 2px 10px; }
+.ward-card { background: var(--card); border-radius: 16px; padding: 14px 16px; margin: 4px 0 12px; border-left: 6px solid var(--c); }
 .map-btn, .zoom-btn {
   position: absolute; right: 10px; bottom: 10px; background: #fff; border: 1px solid var(--line);
   border-radius: 99px; padding: 8px 14px; font-size: 13px; min-height: 40px;
