@@ -48,6 +48,7 @@ let lastView = null; // 直前の表示範囲。画面を移ったとき、そ�
  * 地図を host に描く。
  * o.view: "japan" | 地方id | 県番号,  o.full: 離島まで表示,  o.fill(code): 色
  * o.labels: "region" | "pref" | "near" | 県番号の配列 | なし
+ * o.layers: 新幹線・空港を重ねる(表示は画面のボタンで切りかえ)  o.force: ["rail"|"air"] いつも表示
  * o.locate: 「日本全体で見る」を押したときに描く地図の設定を返す関数(なければボタンなし)
  * o.pins: [{lat, lon, text, city, on}],  o.onTap(code),  o.onPin(index)
  */
@@ -65,6 +66,7 @@ function drawMap(host, o) {
   let s = PREFS.filter((p) => !(inset && p.code === 47)).map((p) => land(p.code)).join("");
   s += `<path class="lake" d="${MAP.biwa}"/>`;
   let place = (code) => MAP.prefs[code].label;
+  let okinawa = null; // 沖縄を別枠に描くときの変換
   if (inset) {
     const [x, y, w, h] = inset;
     const [ax, ay, bx, by] = MAP.prefs[47].box;
@@ -73,9 +75,11 @@ function drawMap(host, o) {
     s += `<clipPath id="in"><rect x="${x}" y="${y}" width="${w}" height="${h}" data-rx="8"/></clipPath>
       <g clip-path="url(#in)"><rect class="frame ${o.onTap ? "tap" : ""}" data-code="47" x="${x}" y="${y}" width="${w}" height="${h}" data-rx="8"/>
       <g transform="translate(${tx} ${ty}) scale(${z})">${land(47)}</g></g>`;
+    okinawa = { z, tx, ty };
     const old = place;
     place = (code) => (code === 47 ? [x + w / 2, y + h - 11 * k] : old(code));
   }
+  if (o.layers || o.force) s += layerSvg(okinawa);
   const text = (x, y, t, size, cls = "") => `<text class="${cls}" x="${x}" y="${y}" data-fs="${size}" data-sw="3.5">${t}</text>`;
   if (o.labels === "region") {
     for (const r of REGIONS) {
@@ -88,7 +92,7 @@ function drawMap(host, o) {
     for (const c of codes) s += text(...place(c), shortName(c), o.labels === "near" ? 12 : 13.5, o.labels === "near" ? "near" : "");
   }
   const pins = (o.pins || []).map((p, i) => {
-    const [x, y] = project(p.lat, p.lon);
+    const [x, y] = p.x != null ? [p.x, p.y] : project(p.lat, p.lon);
     return { ...p, i, x, y, px: (x - vb[0]) / k, py: (y - vb[1]) / k };
   }).filter((p) => p.px > 0 && p.px < W && p.py > 0 && p.py < H);
   spread(pins, 27);
@@ -104,7 +108,8 @@ function drawMap(host, o) {
   host.querySelector("svg")?.remove();
   host.querySelector(".zoom-btn")?.remove();
   host.toggleAttribute("data-alt", !!o.alt);
-  host.insertAdjacentHTML("afterbegin", `<svg role="img" aria-label="${o.label || "地図"}">${s}</svg>`);
+  const cls = [o.layers || o.force ? "has-layers" : "", ...(o.force || []).map((f) => `force-${f}`)].join(" ");
+  host.insertAdjacentHTML("afterbegin", `<svg class="${cls}" role="img" aria-label="${o.label || "地図"}">${s}</svg>`);
   const svg = host.firstElementChild;
   tween(svg, lastView && !o.still ? lastView : vb, vb, W);
   lastView = vb;
@@ -123,6 +128,40 @@ function drawMap(host, o) {
     if (hit) o.onTap(+hit.dataset.code);
   };
 }
+/** 新幹線・特急・空港の層。表示するかどうかは CSS(body の show-rail / show-air)で決める */
+function layerSvg(okinawa) {
+  const move = (x, y, code) => (okinawa && code === 47 ? [okinawa.tx + x * okinawa.z, okinawa.ty + y * okinawa.z] : [x, y]);
+  const lines = TRANSIT.lines;
+  let paths = "", dots = "", names = "", air = "";
+  // 特急を下に、新幹線を上に描く
+  for (const l of [...lines].sort((a, b) => (b.kind === "ltd") - (a.kind === "ltd"))) {
+    let d = l.d;
+    if (okinawa && l.stations.every((st) => st[3] === 47)) {
+      d = d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => move(+x, +y, 47).map((v) => v.toFixed(1)).join(" "));
+    }
+    paths += `<path class="rail-case ${l.kind}" d="${d}"/><path class="rail-line ${l.kind}" style="stroke:${l.color}" d="${d}"/>`;
+  }
+  // 混みあう所だけ、名前を左(w)や上(n)に出す
+  const SIDE = { 新横浜: "w", 新神戸: "w", 博多: "w", 長崎: "w", KIX: "w", ITM: "n", FUK: "n" };
+  const at = (key, dx) => (SIDE[key] === "w" ? `text-anchor="end" data-dx="${-dx}"` : SIDE[key] === "n" ? `text-anchor="middle" data-dy="${-dx - 3}"` : `data-dx="${dx}"`);
+  // 駅は新幹線の色を優先する(同じ駅は1回だけ)
+  const seen = new Set();
+  for (const l of lines) for (const [name, x0, y0, code, major] of l.stations) {
+    if (seen.has(name + code)) continue;
+    seen.add(name + code);
+    const [x, y] = move(x0, y0, code), ltd = l.kind === "ltd";
+    dots += `<circle class="st" cx="${x}" cy="${y}" style="stroke:${l.color}" data-r="${major ? 3.4 : ltd ? 2.2 : 2.6}" data-sw="${major ? 1.8 : 1.3}" data-maxk="${major ? 99 : ltd ? 1.4 : 2.6}"/>`;
+    names += `<text class="st-label" x="${x}" y="${y}" data-fs="${major ? 11 : 10}" data-sw="3" ${at(name, 6)} data-maxk="${major ? 2.4 : 0.75}">${name}</text>`;
+  }
+  // 羽田・成田、関空・伊丹は近いので、全国の地図では名前を出さない
+  const crowded = new Set(["HND", "NRT", "KIX", "ITM"]);
+  for (const [iata, , short, x0, y0, code] of TRANSIT.airports) {
+    const [x, y] = move(x0, y0, code);
+    air += `<g class="ap"><circle cx="${x}" cy="${y}" data-r="8" data-sw="1.5"/><text class="ap-icon" x="${x}" y="${y}" data-fs="10">✈︎</text>
+      <text class="ap-label" x="${x}" y="${y}" data-fs="11.5" data-sw="3" ${at(iata, 11)} data-maxk="${crowded.has(iata) ? 3.2 : 99}">${short}</text></g>`;
+  }
+  return `<g class="layer rail">${paths}${dots}${names}</g><g class="layer air">${air}</g>`;
+}
 const regionById = (id) => REGIONS.find((r) => r.id === id);
 
 /** 表示範囲を v にする。文字やピンは、拡大縮小しても画面上の大きさが変わらないよう直す */
@@ -132,7 +171,11 @@ function setView(svg, v, W) {
   const far = svg._base && v[2] / svg._base[2] > 1.8; // これ以上引くと県名どうしが重なるので隠す
   for (const el of svg.querySelectorAll("[data-fs],[data-sw],[data-r],[data-rx]")) {
     const d = el.dataset;
-    if (el.tagName === "text" && !el.closest(".pin")) el.style.display = far ? "none" : "";
+    // data-maxk: 1pxあたりの地図単位がこれ以下(=十分に近づいた)ときだけ見せる
+    if (d.maxk) el.style.display = k <= +d.maxk ? "" : "none";
+    else if (el.tagName === "text" && !el.closest(".pin")) el.style.display = far ? "none" : "";
+    if (d.dx) el.setAttribute("dx", d.dx * k);
+    if (d.dy) el.setAttribute("dy", d.dy * k);
     if (d.fs) el.setAttribute("font-size", d.fs * k);
     if (d.sw) el.setAttribute("stroke-width", d.sw * k);
     if (d.r) el.setAttribute("r", d.r * k);

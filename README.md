@@ -27,3 +27,7 @@ http://localhost:8000 を開きます。ビルドは不要です。
 `data/prefs.js` を編集し、`python tools/check_data.py` で検査します。
 
 地図は `tools/build_map.py` で [Natural Earth](https://www.naturalearthdata.com/)（パブリックドメイン）から作っています。
+
+新幹線・特急・空港の位置（`data/transit.js`）は `tools/build_transit.py` で [OpenStreetMap](https://www.openstreetmap.org/copyright) のデータから作っています（© OpenStreetMap contributors、ODbL）。
+Overpass API で取った元データ（駅・新幹線の線路・空港）はリポジトリに入れていません。作り直すときは、取りなおしてから
+`python -X utf8 tools/build_transit.py 駅.json 新幹線.json 空港.json` を実行します。特急・在来線は、主な駅を結んだ略図です。
